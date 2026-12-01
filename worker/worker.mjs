@@ -116,30 +116,44 @@ function landingHtml(versions, status, semver) {
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PakePlusPlus — Webをアプリ化</title>
-<style>body{font-family:-apple-system,sans-serif;margin:2em auto;max-width:680px;padding:0 1em;line-height:1.7}
-.btn{display:inline-block;background:#6C4CF1;color:#fff;padding:1em 2em;border-radius:14px;text-decoration:none;font-size:1.2em;font-weight:bold}
-.card{border:1px solid #ddd;border-radius:12px;padding:1em 1.2em;margin-bottom:1em}
-code{background:#f0f0f5;padding:.2em .5em;border-radius:6px;word-break:break-all}</style></head>
+<style>
+body{font-family:-apple-system,sans-serif;margin:0 auto;max-width:680px;padding:1.2em 1em 2em;line-height:1.75;color:#111;background:#fff}
+h1{font-size:2em;margin:.4em 0 .2em;border-left:10px solid #5B21B6;padding-left:.4em;color:#111}
+h2{margin:.2em 0 .5em;font-size:1.25em;color:#111}
+p,li{color:#111}
+.btn{display:inline-block;background:#5B21B6;color:#fff;padding:1em 2.2em;border-radius:14px;text-decoration:none;font-size:1.25em;font-weight:800;box-shadow:0 4px 14px rgba(91,33,182,.35)}
+.card{border:3px solid #111;border-radius:14px;padding:1em 1.2em;margin-bottom:1em}
+.card-dl{border-color:#5B21B6;background:#EDE9FE;text-align:center}
+.card-feat{border-color:#0369A1;background:#E0F2FE}
+.card-src{border-color:#15803D;background:#DCFCE7}
+.tag{display:inline-block;color:#fff;font-weight:800;border-radius:8px;padding:.05em .6em;margin-right:.4em}
+code{background:#111;color:#fff;padding:.25em .6em;border-radius:6px;word-break:break-all;font-size:1.05em}
+a{color:#1D4ED8;font-weight:700}
+.small{font-size:.92em}
+</style></head>
 <body>
 <h1>PakePlusPlus</h1>
-<p>Webサイト・単一HTML・distフォルダを iPhone / iPad アプリに変換する、PakePlus 互換のビルダーアプリです。VIP（スポンサー）機能を含む全機能が無制限・無料で使えます。</p>
-<div class="card" style="text-align:center">
+<p><b>Webサイト・単一HTML・distフォルダを iPhone / iPad アプリに変換する</b>、PakePlus 互換のビルダーアプリです。VIP（スポンサー）機能を含む全機能が無制限・無料で使えます。</p>
+<div class="card card-dl">
 <p><a class="btn" href="/download">⬇ IPAを直接ダウンロード</a></p>
-<p>未署名IPAです。AltStore / SideStore / LiveContainer 等で再署名してインストールしてください（iOS 17+、iPhone / iPad 両対応）。</p>
-<p>${buildLine}</p>
+<p><b>未署名IPA</b>です。AltStore / SideStore / LiveContainer 等で再署名してインストールしてください（iOS 17+、iPhone / iPad 両対応）。</p>
+<p><b>${buildLine}</b></p>
 </div>
-<div class="card"><h2>主な機能</h2><ul>
-<li>URL / 単一HTML / distフォルダ からアプリ化、プロジェクト無制限</li>
+<div class="card card-feat"><h2>🟦 主な機能</h2><ul>
+<li><span class="tag" style="background:#2563EB">URL</span><span class="tag" style="background:#EA580C">HTML</span><span class="tag" style="background:#16A34A">dist</span> 3つの形式からアプリ化、プロジェクト無制限。<b>HTMLファイルはそのままIPAにできます</b></li>
 <li>カスタムアイコン（角丸対応）、スプラッシュ画面（VIP機能）</li>
 <li>没入モード、テーマカラー、画面の向き、端末プレビュー（iPhone / iPad / デスクトップ / カスタム）</li>
 <li>カスタムUserAgent、カスタムヘッダー、JS / CSS注入、要素フィルタ、jQuery注入</li>
+<li><b>JSプリセット</b>：広告ブロック、日本からアクセス偽装（言語・タイムゾーン・位置情報）、ダークモード、文字拡大</li>
 <li>ダウンロード対応、JSブリッジ（window.PakePlus / Tauri互換スタブ）</li>
 <li>アプリ内で未署名IPAを直接出力（設定JSONの読み書きにも対応）</li>
 <li>非公開プロジェクト（VIP機能）、デバッグコンソール</li>
 </ul></div>
-<div class="card"><h2>LiveContainer / AltStore ソース</h2>
-<p>ソースURL: <code>/apps.json</code></p>
-<p><a href="/apps.json">apps.json を開く</a> ／ <a href="https://github.com/${REPO}/releases">GitHub Releases</a> ／ <a href="https://github.com/${REPO}/actions">ビルド状況 (Actions)</a></p></div>
+<div class="card card-src"><h2>🟩 LiveContainer / AltStore ソース</h2>
+<p>下のURLをそのまま LiveContainer や AltStore のソースに追加してください：</p>
+<p><code>https://pakeplusplus.by-youhei.workers.dev/apps.json</code></p>
+<p><a href="/apps.json">apps.json を開く</a> ／ <a href="https://github.com/${REPO}/releases">GitHub Releases</a> ／ <a href="https://github.com/${REPO}/actions">ビルド状況 (Actions)</a></p>
+<p class="small">ソースを追加すれば、以後は LiveContainer / AltStore 側から直接インストール・更新できます。</p></div>
 </body></html>`;
 }
 
