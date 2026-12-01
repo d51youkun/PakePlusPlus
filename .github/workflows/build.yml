@@ -1,0 +1,52 @@
+name: Build IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate --spec project.yml
+      - name: Build (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild build -project PakePlusPlus.xcodeproj -scheme PakePlusPlus \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -configuration Release -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          rm -rf build/Payload PakePlusPlus.ipa
+          mkdir -p build/Payload
+          ditto "build/DerivedData/Build/Products/Release-iphoneos/PakePlusPlus.app" "build/Payload/PakePlusPlus.app"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" build/Payload/PakePlusPlus.app/Info.plist
+          rm -rf build/Payload/PakePlusPlus.app/_CodeSignature build/Payload/PakePlusPlus.app/embedded.mobileprovision
+          (cd build && ditto -c -k --keepParent Payload ../PakePlusPlus.ipa)
+          ls -lh PakePlusPlus.ipa
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PakePlusPlus-ipa
+          path: PakePlusPlus.ipa
+          if-no-files-found: error
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: PakePlusPlus build ${{ github.run_number }}
+          files: PakePlusPlus.ipa
+          body: |
+            Unsigned IPA for iPhone/iPad (iOS 17+). Re-sign with your usual sideload tool before installing.
+            Commit: ${{ github.sha }}
