@@ -512,10 +512,11 @@ struct ProjectEditorView: View {
 
 struct PreviewView: View {
     let project: PakeProject
-    @StateObject private var consoleStore = ConsoleStore()
+    // Plain stored property, NOT @StateObject: log lines must not re-render
+    // this whole screen. Only ConsoleLogView observes the store.
+    @State private var consoleStore = ConsoleStore()
     @State private var showConsole = false
     @State private var toast: String? = nil
-    @State private var progress: Double = 0
     @State private var device: PreviewDevice
 
     init(project: PakeProject) {
@@ -567,11 +568,8 @@ struct PreviewView: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Color(.systemGroupedBackground))
 
-            if project.showProgressBar && progress > 0 && progress < 1 {
-                ProgressView(value: progress).tint(Color(hex: project.themeColor))
-            }
             ScrollView([.horizontal, .vertical]) {
-                WebShell(project: project, console: consoleStore, onToast: { toast = $0 }, onProgress: { progress = $0 })
+                WebShellWithProgress(project: project, console: consoleStore, onToast: { toast = $0 })
                     .frame(width: frameSize.width, height: frameSize.height)
                     .border(AppTheme.primary, width: 2)
                     .padding()
