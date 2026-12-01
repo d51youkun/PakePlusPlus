@@ -140,12 +140,15 @@ struct ConsoleLogView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                Text(store.logs.joined(separator: "\n"))
-                    .font(.system(size: 11, design: .monospaced))
+                Text(store.logs.isEmpty ? "（ログはまだありません）" : store.logs.joined(separator: "\n"))
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Color(red: 0.55, green: 1.0, blue: 0.72))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
                     .textSelection(.enabled)
             }
+            .background(Color(red: 0.05, green: 0.05, blue: 0.07))
+            .preferredColorScheme(.dark)
             .navigationTitle("コンソールログ")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } }

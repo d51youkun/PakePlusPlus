@@ -94,6 +94,12 @@ struct PakeProject: Codable, Identifiable, Equatable {
     var injectJQuery: Bool = false
     var injectJSFileName: String = ""
 
+    // one-tap JS presets (injected at document start, before user JS)
+    var adBlockPreset: Bool = false
+    var japanPreset: Bool = false
+    var darkModePreset: Bool = false
+    var bigTextPreset: Bool = false
+
     // permissions
     var permCamera: Bool = false
     var permMicrophone: Bool = false
@@ -210,6 +216,7 @@ extension PakeProject {
         case allowExternalLinksInBrowser, allowDownloads, allowFileUpload, allowJavaScript
         case ignoreSSLErrors, customHeaders, blockPopups
         case customJSAtStart, customJSEnd, customCSS, elementFilters, injectJQuery, injectJSFileName
+        case adBlockPreset, japanPreset, darkModePreset, bigTextPreset
         case permCamera, permMicrophone, permPhotoLibrary, permLocation
         case debugMode, advancedRawJSON
     }
@@ -262,6 +269,10 @@ extension PakeProject {
         elementFilters = try c.decodeIfPresent([String].self, forKey: .elementFilters) ?? []
         injectJQuery = try c.decodeIfPresent(Bool.self, forKey: .injectJQuery) ?? false
         injectJSFileName = try c.decodeIfPresent(String.self, forKey: .injectJSFileName) ?? ""
+        adBlockPreset = try c.decodeIfPresent(Bool.self, forKey: .adBlockPreset) ?? false
+        japanPreset = try c.decodeIfPresent(Bool.self, forKey: .japanPreset) ?? false
+        darkModePreset = try c.decodeIfPresent(Bool.self, forKey: .darkModePreset) ?? false
+        bigTextPreset = try c.decodeIfPresent(Bool.self, forKey: .bigTextPreset) ?? false
         permCamera = try c.decodeIfPresent(Bool.self, forKey: .permCamera) ?? false
         permMicrophone = try c.decodeIfPresent(Bool.self, forKey: .permMicrophone) ?? false
         permPhotoLibrary = try c.decodeIfPresent(Bool.self, forKey: .permPhotoLibrary) ?? false

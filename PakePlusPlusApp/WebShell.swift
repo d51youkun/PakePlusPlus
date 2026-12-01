@@ -68,6 +68,148 @@ struct WebShell: UIViewRepresentable {
         """
     }
 
+    // MARK: one-tap presets (injected at document start, before user JS)
+
+    static func presetStartScript(_ p: PakeProject) -> String? {
+        var parts: [String] = []
+        if p.japanPreset { parts.append(Self.japanJS) }
+        if p.adBlockPreset { parts.append(Self.adBlockJS) }
+        guard !parts.isEmpty else { return nil }
+        return parts.joined(separator: "\n")
+    }
+
+    static func presetCSS(_ p: PakeProject) -> String {
+        var css: [String] = []
+        if p.adBlockPreset { css.append(Self.adBlockCSS) }
+        if p.darkModePreset { css.append(Self.darkModeCSS) }
+        if p.bigTextPreset { css.append(Self.bigTextCSS) }
+        return css.joined(separator: "\n")
+    }
+
+    static func presetStyleScript(_ p: PakeProject) -> String? {
+        let css = presetCSS(p)
+        guard !css.isEmpty else { return nil }
+        let escaped = css.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "`", with: "\\`")
+            .replacingOccurrences(of: "$", with: "\\$")
+        return """
+        (function(){
+          var css = `\(escaped)`;
+          function apply(){
+            if (document.getElementById('pake-preset-style')) return;
+            var s = document.createElement('style');
+            s.id = 'pake-preset-style';
+            s.textContent = css;
+            (document.head || document.documentElement).appendChild(s);
+          }
+          apply();
+          document.addEventListener('DOMContentLoaded', apply);
+        })();
+        """
+    }
+
+    static let japanJS = """
+    (function(){
+      try {
+        Object.defineProperty(window.navigator, 'language', { get: function(){ return 'ja-JP'; }, configurable: true });
+        Object.defineProperty(window.navigator, 'languages', { get: function(){ return Object.freeze(['ja-JP','ja','en-US','en']); }, configurable: true });
+      } catch(e){}
+      try {
+        var OrigDTF = Intl.DateTimeFormat;
+        var Wrapped = function(locales, options){
+          var o = Object.assign({}, options || {});
+          if (!o.timeZone) o.timeZone = 'Asia/Tokyo';
+          return new OrigDTF(locales || 'ja-JP', o);
+        };
+        Wrapped.prototype = OrigDTF.prototype;
+        Wrapped.supportedLocalesOf = function(l){ return OrigDTF.supportedLocalesOf(l); };
+        Intl.DateTimeFormat = Wrapped;
+        Date.prototype.getTimezoneOffset = function(){ return -540; };
+      } catch(e){}
+      try {
+        if (navigator.geolocation) {
+          var pos = function(){
+            return {
+              coords: { latitude: 35.681236, longitude: 139.767125, accuracy: 20, altitude: null, altitudeAccuracy: null, heading: null, speed: null },
+              timestamp: Date.now()
+            };
+          };
+          navigator.geolocation.getCurrentPosition = function(success, error, options){ if (success) success(pos()); };
+          navigator.geolocation.watchPosition = function(success, error, options){ if (success) success(pos()); return 1; };
+          navigator.geolocation.clearWatch = function(id){};
+        }
+      } catch(e){}
+    })();
+    """
+
+    static let adBlockJS = """
+    (function(){
+      var AD_DOMAINS = ['doubleclick.net','googlesyndication.com','googleadservices.com','googleads.','amazon-adsystem.com','ads.yahoo.com','taboola.com','outbrain.com','popads.net','adnxs.com','criteo.com','moatads.com','scorecardresearch.com','adsrvr.org','rubiconproject.com','pubmatic.com','openx.net','casalemedia.com','contextweb.com','smartadserver.com','adform.net','yieldmo.com','sharethrough.com','triplelift.com','indexww.com','sovrn.com','gumgum.com','teads.tv','unrulymedia.com','spotxchange.com','springserve.com','aniview.com','vidoomy.com','adsterra.com','propellerads.com','mgid.com','revcontent.com','content.ad','zergnet.com','adskeeper.com','bidvertiser.com','infolinks.com'];
+      function isAdURL(u){
+        if (!u) return false;
+        for (var i=0;i<AD_DOMAINS.length;i++){ if (u.indexOf(AD_DOMAINS[i]) !== -1) return true; }
+        return false;
+      }
+      try {
+        var origOpen = window.open;
+        window.open = function(url){
+          if (isAdURL(String(url || ''))) return null;
+          return origOpen ? origOpen.apply(window, arguments) : null;
+        };
+      } catch(e){}
+      var SELECTORS = 'iframe[src*="doubleclick"],iframe[src*="googlesyndication"],iframe[src*="amazon-adsystem"],iframe[src*="taboola"],iframe[src*="outbrain"],script[src*="googlesyndication"],script[src*="doubleclick"]';
+      function clean(root){
+        try {
+          var nodes = (root || document).querySelectorAll(SELECTORS);
+          for (var i=0;i<nodes.length;i++){ var n = nodes[i]; if (n && n.remove) n.remove(); }
+          var all = (root || document).querySelectorAll('iframe,script,ins,div,a');
+          for (var j=0;j<all.length;j++){
+            var el = all[j];
+            var u = el.src || el.href || '';
+            if (isAdURL(String(u)) && el.remove) el.remove();
+          }
+        } catch(e){}
+      }
+      function start(){
+        clean(document);
+        try {
+          var mo = new MutationObserver(function(muts){ clean(document); });
+          mo.observe(document.documentElement, { childList: true, subtree: true });
+        } catch(e){}
+        var count = 0;
+        var timer = setInterval(function(){ clean(document); if (++count > 20) clearInterval(timer); }, 500);
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+    })();
+    """
+
+    static let adBlockCSS = """
+    .adsbygoogle, ins.adsbygoogle, [id^="google_ads"], [id^="div-gpt-ad"], .gpt-ad, .dfp-ad,
+    .ad-banner, .ads-banner, .advertisement, .ad-container, .ad-wrapper, .ad-slot, .ad-box, .ad-area,
+    .banner-ad, .sponsored-ad, #ad-container, .taboola, [id^="taboola"], .outbrain, .OUTBRAIN,
+    .mgbox, [class*="adsbygoogle"], iframe[src*="doubleclick.net"], iframe[src*="googlesyndication.com"],
+    iframe[src*="amazon-adsystem.com"], iframe[src*="taboola.com"], iframe[src*="outbrain.com"]
+    { display: none !important; visibility: hidden !important; height: 0 !important; min-height: 0 !important; }
+    """
+
+    static let darkModeCSS = """
+    :root { color-scheme: dark !important; }
+    html, body { background-color: #121212 !important; color: #eaeaea !important; }
+    div, section, article, header, footer, nav, main, aside, table, tr, td, th, ul, ol, li, form, fieldset {
+      background-color: #1c1c1e !important; color: #eaeaea !important; border-color: #3a3a3c !important;
+    }
+    p, span, h1, h2, h3, h4, h5, h6, td, th, li, label, small, strong, em { color: #eaeaea !important; }
+    a, a * { color: #8ab4f8 !important; }
+    input, textarea, select, button { background-color: #2c2c2e !important; color: #ffffff !important; border-color: #48484a !important; }
+    img, video, canvas { filter: brightness(0.92) contrast(1.03); }
+    """
+
+    static let bigTextCSS = """
+    html { font-size: 20px !important; }
+    body { font-size: 1.12rem !important; line-height: 1.75 !important; }
+    p, li, td, th, div, span { line-height: 1.75 !important; }
+    """
+
     func makeUIView(context: Context) -> WKWebView {
         let p = project
         let config = WKWebViewConfiguration()
@@ -77,6 +219,14 @@ struct WebShell: UIViewRepresentable {
         ucc.add(context.coordinator, name: "console")
 
         ucc.addUserScript(WKUserScript(source: WebShell.bridgeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: false))
+
+        // Presets run at document start, BEFORE jQuery and user JS.
+        if let preset = WebShell.presetStartScript(p) {
+            ucc.addUserScript(WKUserScript(source: preset, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
+        if let presetStyle = WebShell.presetStyleScript(p) {
+            ucc.addUserScript(WKUserScript(source: presetStyle, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
 
         if p.injectJQuery, let jqURL = Bundle.main.url(forResource: "jquery.min", withExtension: "js"),
            let jq = try? String(contentsOf: jqURL, encoding: .utf8) {
