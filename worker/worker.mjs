@@ -10,12 +10,12 @@ const GH_HEADERS = { "User-Agent": "pakeplusplus-worker", "Accept": "application
 // Last-resort fallback so /download never 503s when the anonymous GitHub
 // API rate limit (shared egress IPs) is exhausted.
 const FALLBACK_VERSIONS = [{
-  version: "1",
-  date: "2026-12-01T14:00:43Z",
-  downloadURL: "https://github.com/" + REPO + "/releases/download/build-1/PakePlusPlus.ipa",
-  size: 295487
+  version: "4",
+  date: "2026-12-01T14:07:45Z",
+  downloadURL: "https://github.com/" + REPO + "/releases/download/build-4/PakePlusPlus.ipa",
+  size: 347476
 }];
-const CACHE_KEY = "https://cache.local/pakeplusplus-versions-v1";
+const CACHE_KEY = "https://cache.local/pakeplusplus-versions-v2";
 
 async function fetchVersions() {
   // 1) fresh edge cache
