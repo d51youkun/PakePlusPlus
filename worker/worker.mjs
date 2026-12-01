@@ -7,19 +7,46 @@ const REPO = "d51youkun/PakePlusPlus";
 const ICON_URL = "https://raw.githubusercontent.com/d51youkun/PakePlusPlus/main/AppIcon1024.png";
 const GH_HEADERS = { "User-Agent": "pakeplusplus-worker", "Accept": "application/vnd.github+json" };
 
+// Last-resort fallback so /download never 503s when the anonymous GitHub
+// API rate limit (shared egress IPs) is exhausted.
+const FALLBACK_VERSIONS = [{
+  version: "1",
+  date: "2026-12-01T14:00:43Z",
+  downloadURL: "https://github.com/" + REPO + "/releases/download/build-1/PakePlusPlus.ipa",
+  size: 295487
+}];
+const CACHE_KEY = "https://cache.local/pakeplusplus-versions-v1";
+
 async function fetchVersions() {
-  const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=100", { headers: GH_HEADERS });
-  if (!res.ok) throw new Error("github " + res.status);
-  const rels = await res.json();
-  const versions = [];
-  for (const r of rels) {
-    const asset = (r.assets || []).find(a => a.name.toLowerCase().endsWith(".ipa"));
-    if (!asset) continue;
-    const m = /^build-(\d+)$/.exec(r.tag_name || "");
-    versions.push({ version: m ? m[1] : String(r.tag_name), date: r.published_at, downloadURL: asset.browser_download_url, size: asset.size });
-  }
-  versions.sort((a, b) => (parseInt(b.version, 10) || 0) - (parseInt(a.version, 10) || 0));
-  return versions;
+  // 1) fresh edge cache
+  try {
+    const hit = await caches.default.match(CACHE_KEY);
+    if (hit) return await hit.json();
+  } catch (e) {}
+  // 2) live GitHub API
+  try {
+    const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=100", { headers: GH_HEADERS });
+    if (!res.ok) throw new Error("github " + res.status);
+    const rels = await res.json();
+    const versions = [];
+    for (const r of rels) {
+      const asset = (r.assets || []).find(a => a.name.toLowerCase().endsWith(".ipa"));
+      if (!asset) continue;
+      const m = /^build-(\d+)$/.exec(r.tag_name || "");
+      versions.push({ version: m ? m[1] : String(r.tag_name), date: r.published_at, downloadURL: asset.browser_download_url, size: asset.size });
+    }
+    versions.sort((a, b) => (parseInt(b.version, 10) || 0) - (parseInt(a.version, 10) || 0));
+    if (versions.length) {
+      try {
+        await caches.default.put(CACHE_KEY, new Response(JSON.stringify(versions), {
+          headers: { "content-type": "application/json", "cache-control": "public, max-age=300" }
+        }));
+      } catch (e) {}
+      return versions;
+    }
+  } catch (e) {}
+  // 3) fallback
+  return FALLBACK_VERSIONS;
 }
 
 async function fetchBuildStatus() {
@@ -45,12 +72,11 @@ async function fetchSemver() {
   } catch (e) { return "1.0.0"; }
 }
 
-async function loadData() {
-  let versions = []; let ok = false;
-  try { versions = await fetchVersions(); ok = versions.length > 0; } catch (e) { ok = false; }
-  const status = await fetchBuildStatus();
+async function loadData(needStatus) {
+  const versions = await fetchVersions();
+  const status = needStatus ? await fetchBuildStatus() : { known: false };
   const semver = await fetchSemver();
-  return { versions, status, semver, ok };
+  return { versions, status, semver, ok: versions.length > 0 };
 }
 
 function sourceJson(versions, semver) {
@@ -120,7 +146,7 @@ code{background:#f0f0f5;padding:.2em .5em;border-radius:6px;word-break:break-all
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const { versions, status, semver, ok } = await loadData();
+    const { versions, status, semver } = await loadData(url.pathname === "/");
     if (!versions.length) {
       return new Response("まだリリースがありません。GitHub Actions のビルド完了をお待ちください。", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } });
     }
