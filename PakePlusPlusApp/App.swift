@@ -43,26 +43,20 @@ enum RuntimeLoader {
 
 struct RuntimeView: View {
     let project: PakeProject
-    @StateObject private var consoleStore = ConsoleStore()
+    // Plain stored property, NOT @StateObject: this view must not re-render
+    // when ConsoleStore publishes. Only ConsoleLogView observes the store.
+    @State private var consoleStore = ConsoleStore()
     @State private var showSplash = true
     @State private var toast: String? = nil
     @State private var showConsole = false
-    @State private var progress: Double = 0
 
     var body: some View {
         ZStack {
             Color(hex: project.backgroundColor).ignoresSafeArea()
-            WebShell(project: project, overrideURL: RuntimeLoader.runtimeStartURL(project: project), console: consoleStore, onToast: { msg in
+            WebShellWithProgress(project: project, overrideURL: RuntimeLoader.runtimeStartURL(project: project), console: consoleStore, onToast: { msg in
                 toast = msg
-            }, onProgress: { progress = $0 })
+            })
             .ignoresSafeArea(edges: project.safeArea ? [] : .all)
-
-            if project.showProgressBar && progress > 0 && progress < 1 {
-                VStack {
-                    ProgressView(value: progress).tint(Color(hex: project.themeColor))
-                    Spacer()
-                }
-            }
             if showSplash {
                 splashView
                     .transition(.opacity)
