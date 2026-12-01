@@ -5,19 +5,71 @@ import UIKit
 
 final class ConsoleStore: ObservableObject {
     @Published var logs: [String] = []
+    // Incoming lines are buffered and flushed to the @Published array at most
+    // once every 0.25s, so a chatty page cannot re-render observers per log line.
+    private var pending: [String] = []
+    private var flushScheduled = false
+
     func add(_ s: String) {
         DispatchQueue.main.async {
-            self.logs.append(s)
-            if self.logs.count > 500 { self.logs.removeFirst(self.logs.count - 500) }
+            self.pending.append(s)
+            if !self.flushScheduled {
+                self.flushScheduled = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    self.flushPending()
+                }
+            }
         }
     }
-    func clear() { logs.removeAll() }
+
+    private func flushPending() {
+        flushScheduled = false
+        guard !pending.isEmpty else { return }
+        logs.append(contentsOf: pending)
+        pending.removeAll()
+        if logs.count > 300 { logs.removeFirst(logs.count - 300) }
+    }
+
+    func clear() {
+        pending.removeAll()
+        logs.removeAll()
+    }
+}
+
+/// WebShell plus its own progress bar. The progress @State lives ONLY in this
+/// tiny view, so estimatedProgress KVO updates during a page load re-render
+/// just the bar instead of the whole screen (RuntimeView / PreviewView).
+struct WebShellWithProgress: View {
+    let project: PakeProject
+    var overrideURL: URL? = nil
+    let console: ConsoleStore
+    var onToast: ((String) -> Void)? = nil
+    @State private var progress: Double = 0
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            WebShell(project: project, overrideURL: overrideURL, console: console, onToast: onToast, onProgress: { v in
+                // Throttle: ignore sub-0.02 changes, except completion to 1.0.
+                if v >= 1.0 {
+                    if progress != 1.0 { progress = 1.0 }
+                } else if abs(v - progress) >= 0.02 {
+                    progress = v
+                }
+            })
+            if project.showProgressBar && progress > 0 && progress < 1 {
+                ProgressView(value: progress)
+                    .tint(Color(hex: project.themeColor))
+            }
+        }
+    }
 }
 
 struct WebShell: UIViewRepresentable {
     let project: PakeProject
     var overrideURL: URL? = nil
-    @ObservedObject var console: ConsoleStore
+    // Plain reference, deliberately NOT @ObservedObject: log publishes must
+    // not invalidate this representable. The Coordinator uses it directly.
+    var console: ConsoleStore
     var onToast: ((String) -> Void)? = nil
     var onDownloaded: ((URL) -> Void)? = nil
     var onProgress: ((Double) -> Void)? = nil
@@ -26,8 +78,11 @@ struct WebShell: UIViewRepresentable {
         Coordinator(project: project, console: console, onToast: onToast, onDownloaded: onDownloaded, onProgress: onProgress)
     }
 
-    static func bridgeScript() -> String {
-        return """
+    static func bridgeScript(debugMode: Bool) -> String {
+        // The bridge API is always installed. The console.* wrapping is ONLY
+        // installed in debug mode: wrapping every console call on a chatty
+        // page floods Swift with messages and was a major source of jank.
+        var script = """
         (function(){
           function post(action, payload){
             var msg = {action: action, payload: payload || {}};
@@ -49,23 +104,28 @@ struct WebShell: UIViewRepresentable {
             post('tauri', {cmd: String(cmd), args: args || {}});
             return Promise.resolve(null);
           }}};
-          if (window.__pakeConsoleWrapped !== true) {
-            window.__pakeConsoleWrapped = true;
-            ['log','error','warn','info'].forEach(function(level){
-              var orig = console[level];
-              console[level] = function(){
-                var parts = [];
-                for (var i=0;i<arguments.length;i++){
-                  try { parts.push(typeof arguments[i]==='object' ? JSON.stringify(arguments[i]) : String(arguments[i])); }
-                  catch(e){ parts.push(String(arguments[i])); }
-                }
-                try { window.webkit.messageHandlers.console.postMessage({level: level, message: parts.join(' ')}); } catch(e){}
-                if (orig) orig.apply(console, arguments);
-              };
-            });
-          }
-        })();
         """
+        if debugMode {
+            script += """
+              if (window.__pakeConsoleWrapped !== true) {
+                window.__pakeConsoleWrapped = true;
+                ['log','error','warn','info'].forEach(function(level){
+                  var orig = console[level];
+                  console[level] = function(){
+                    var parts = [];
+                    for (var i=0;i<arguments.length;i++){
+                      try { parts.push(typeof arguments[i]==='object' ? JSON.stringify(arguments[i]) : String(arguments[i])); }
+                      catch(e){ parts.push(String(arguments[i])); }
+                    }
+                    try { window.webkit.messageHandlers.console.postMessage({level: level, message: parts.join(' ')}); } catch(e){}
+                    if (orig) orig.apply(console, arguments);
+                  };
+                });
+              }
+            """
+        }
+        script += "\n})();\n"
+        return script
     }
 
     // MARK: one-tap presets (injected at document start, before user JS)
@@ -158,26 +218,55 @@ struct WebShell: UIViewRepresentable {
         };
       } catch(e){}
       var SELECTORS = 'iframe[src*="doubleclick"],iframe[src*="googlesyndication"],iframe[src*="amazon-adsystem"],iframe[src*="taboola"],iframe[src*="outbrain"],script[src*="googlesyndication"],script[src*="doubleclick"]';
-      function clean(root){
+      // Inspect ONE node and its subtree only — never the whole document.
+      // (The old version re-scanned the entire DOM on every mutation batch,
+      // and its own removals triggered more mutations: a near-endless loop
+      // of full-DOM scans on dynamic pages. The CSS preset already hides
+      // most ads; this JS is only cleanup for script/iframe elements.)
+      function cleanNode(node){
         try {
-          var nodes = (root || document).querySelectorAll(SELECTORS);
-          for (var i=0;i<nodes.length;i++){ var n = nodes[i]; if (n && n.remove) n.remove(); }
-          var all = (root || document).querySelectorAll('iframe,script,ins,div,a');
-          for (var j=0;j<all.length;j++){
-            var el = all[j];
+          if (!node || node.nodeType !== 1) return;
+          if (node.matches && node.matches(SELECTORS)) { node.remove(); return; }
+          var own = node.src || node.href || '';
+          if (own && isAdURL(String(own))) { node.remove(); return; }
+          if (!node.querySelectorAll) return;
+          var hits = node.querySelectorAll(SELECTORS);
+          for (var i=0;i<hits.length;i++){ if (hits[i].remove) hits[i].remove(); }
+          var tagged = node.querySelectorAll('iframe,script,ins,a');
+          for (var j=0;j<tagged.length;j++){
+            var el = tagged[j];
             var u = el.src || el.href || '';
-            if (isAdURL(String(u)) && el.remove) el.remove();
+            if (u && isAdURL(String(u)) && el.remove) el.remove();
           }
         } catch(e){}
       }
+      function cleanDocument(){ cleanNode(document.documentElement); }
+      var pendingNodes = [];
+      var flushScheduled = false;
+      function flushPending(){
+        flushScheduled = false;
+        var nodes = pendingNodes;
+        pendingNodes = [];
+        for (var i=0;i<nodes.length;i++) cleanNode(nodes[i]);
+      }
       function start(){
-        clean(document);
+        cleanDocument();
         try {
-          var mo = new MutationObserver(function(muts){ clean(document); });
+          var mo = new MutationObserver(function(muts){
+            for (var i=0;i<muts.length;i++){
+              var added = muts[i].addedNodes;
+              for (var j=0;j<added.length;j++) pendingNodes.push(added[j]);
+            }
+            if (pendingNodes.length && !flushScheduled) {
+              flushScheduled = true;
+              setTimeout(flushPending, 250);
+            }
+          });
           mo.observe(document.documentElement, { childList: true, subtree: true });
         } catch(e){}
-        var count = 0;
-        var timer = setInterval(function(){ clean(document); if (++count > 20) clearInterval(timer); }, 500);
+        // Two delayed one-shot passes for late-injected ads (no interval loop).
+        setTimeout(cleanDocument, 1500);
+        setTimeout(cleanDocument, 4000);
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
     })();
@@ -216,9 +305,11 @@ struct WebShell: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         let ucc = WKUserContentController()
         ucc.add(context.coordinator, name: "bridge")
-        ucc.add(context.coordinator, name: "console")
+        if p.debugMode {
+            ucc.add(context.coordinator, name: "console")
+        }
 
-        ucc.addUserScript(WKUserScript(source: WebShell.bridgeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        ucc.addUserScript(WKUserScript(source: WebShell.bridgeScript(debugMode: p.debugMode), injectionTime: .atDocumentStart, forMainFrameOnly: false))
 
         // Presets run at document start, BEFORE jQuery and user JS.
         if let preset = WebShell.presetStartScript(p) {
